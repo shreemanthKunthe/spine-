@@ -1,0 +1,1227 @@
+<!DOCTYPE html>
+<html lang="en" class="h-full select-none">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <title>Spatial Chronometer // Temporal Intercept</title>
+  
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            mono: ['Orbitron', 'Inter', 'monospace'],
+            sans: ['Inter', 'sans-serif'],
+          },
+          colors: {
+            cyan: {
+              400: '#22d3ee',
+              500: '#06b6d4',
+            },
+            gold: {
+              400: '#fbbf24',
+              500: '#f59e0b',
+            }
+          }
+        }
+      }
+    }
+  </script>
+
+  <!-- Google Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600&family=Orbitron:wght@500;700;900&display=swap" rel="stylesheet">
+
+  <!-- Three.js CDN -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+
+  <style>
+    body {
+      background-color: #020617;
+      overflow: hidden;
+      font-family: 'Inter', sans-serif;
+      margin: 0;
+      padding: 0;
+      height: 100%;
+      width: 100%;
+    }
+
+    /* Glassmorphism Styles */
+    .glass-panel {
+      backdrop-filter: blur(16px) saturate(180%);
+      -webkit-backdrop-filter: blur(16px) saturate(180%);
+      background-color: rgba(9, 15, 29, 0.7);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.5);
+    }
+
+    .glass-button {
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      background-color: rgba(255, 255, 255, 0.03);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+    }
+
+    .glass-button:hover {
+      background-color: rgba(255, 255, 255, 0.07);
+      border-color: rgba(255, 255, 255, 0.2);
+    }
+
+    /* Pulsing animations */
+    @keyframes pulse-red {
+      0%, 100% {
+        transform: scale(1);
+        box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.7);
+      }
+      50% {
+        transform: scale(1.05);
+        box-shadow: 0 0 20px 8px rgba(239, 68, 68, 0.3);
+      }
+    }
+
+    @keyframes pulse-cyan {
+      0%, 100% {
+        transform: scale(1);
+        box-shadow: 0 0 0 0 rgba(34, 211, 238, 0.7);
+      }
+      50% {
+        transform: scale(1.05);
+        box-shadow: 0 0 20px 8px rgba(34, 211, 238, 0.3);
+      }
+    }
+
+    .pulse-red-glow {
+      animation: pulse-red 2s infinite ease-in-out;
+    }
+
+    .pulse-cyan-glow {
+      animation: pulse-cyan 2s infinite ease-in-out;
+    }
+
+    /* High-tech grid overlay background */
+    .tech-grid {
+      background-size: 40px 40px;
+      background-image: 
+        linear-gradient(to right, rgba(255, 255, 255, 0.02) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(255, 255, 255, 0.02) 1px, transparent 1px);
+    }
+
+    /* Dot grid matrix */
+    .dot-grid {
+      background-image: radial-gradient(rgba(255, 255, 255, 0.07) 1px, transparent 1px);
+      background-size: 20px 20px;
+    }
+
+    /* Keep WebGL canvas glow filter transition smooth */
+    #canvas-container canvas {
+      transition: filter 0.2s ease-out;
+    }
+  </style>
+</head>
+<body class="h-full w-full relative">
+
+  <!-- CAMERA FEEDBACK SOURCE (MIRRORED BACKGROUND BACKPLATE) -->
+  <video id="camera-video" autoplay playsinline webkit-playsinline muted class="absolute inset-0 w-full h-full object-cover z-0 bg-slate-950"></video>
+
+  <!-- WEBGL THREE.JS CANVAS CONTAINER (TRANSPARENT OVERLAY) -->
+  <div id="canvas-container" class="absolute inset-0 w-full h-full z-10 pointer-events-none bg-transparent"></div>
+
+  <!-- INTERACTIVE DETECTOR GRID (Full screen overlay to capture swipes on mobile) -->
+  <div id="interaction-zone" class="absolute inset-0 w-full h-full z-20 cursor-pointer pointer-events-auto touch-none bg-transparent"></div>
+
+  <!-- SCI-FI Telemetry HUD Overlays -->
+  <div id="hud-overlay" class="absolute inset-0 w-full h-full z-30 pointer-events-none p-4 md:p-6 flex flex-col justify-between select-none">
+    
+    <!-- Top HUD Bar -->
+    <div class="w-full flex justify-between items-start font-mono text-[10px] md:text-xs text-white/50">
+      <div class="flex flex-col gap-1">
+        <div class="flex items-center gap-2">
+          <span class="inline-block w-2 h-2 rounded-full bg-cyan-500 shadow-[0_0_8px_rgba(6,182,212,1)]" id="state-led"></span>
+          <span class="text-white font-bold tracking-widest uppercase" id="title-tag">SYS.STDBY // CHRONOS V1.0</span>
+        </div>
+        <div class="text-white/40 tracking-wider">LATENCY: <span id="telemetry-latency">--</span>ms | BUFFER: <span id="telemetry-buffer">0.00</span>s</div>
+      </div>
+      
+      <div class="text-right flex flex-col gap-1 tracking-wider">
+        <div>TIME_CODE: <span class="text-cyan-400 font-semibold" id="time-code">00:00:00:00</span></div>
+        <div>COORD_SET: <span class="text-white/70" id="coord-telemetry">X: 0.00 | Y: 0.00</span></div>
+      </div>
+    </div>
+
+    <!-- Simulator warning toast -->
+    <div id="sim-warning" class="hidden absolute top-16 left-1/2 -translate-x-1/2 w-full max-w-sm glass-panel border-amber-500/30 p-2 rounded-lg flex items-center justify-center gap-2 pointer-events-auto z-40 text-center">
+      <span class="w-1.5 h-1.5 rounded-full bg-amber-500 animate-ping"></span>
+      <span class="font-mono text-[9px] text-amber-400 uppercase tracking-widest" id="sim-warning-text">SIMULATION MODE ACTIVE</span>
+    </div>
+
+    <!-- Center Reticle / Scope (Behind the wireframe) -->
+    <div class="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 flex items-center justify-center opacity-10 pointer-events-none z-0">
+      <svg class="w-48 h-48 text-white" viewBox="0 0 100 100" fill="none" stroke="currentColor" stroke-width="0.5">
+        <!-- Outer ticking ring -->
+        <circle cx="50" cy="50" r="45" stroke-dasharray="3,6" class="animate-[spin_12s_linear_infinite]" />
+        <!-- Inner crosshair -->
+        <circle cx="50" cy="50" r="15" />
+        <line x1="50" y1="10" x2="50" y2="35" />
+        <line x1="50" y1="65" x2="50" y2="90" />
+        <line x1="10" y1="50" x2="35" y2="50" />
+        <line x1="65" y1="50" x2="90" y2="50" />
+      </svg>
+    </div>
+
+    <!-- Slowly drifting procedural glyphs container -->
+    <div id="telemetry-overlay" class="absolute inset-0 w-full h-full overflow-hidden pointer-events-none z-10"></div>
+
+    <!-- Bottom HUD Info Panel and Controller -->
+    <div class="w-full flex flex-col gap-4 items-center z-40">
+      
+      <!-- Permission Denied Warning Popup -->
+      <div id="error-alert" class="hidden w-full max-w-md glass-panel border-red-500/30 p-4 rounded-xl flex items-start gap-3 pointer-events-auto">
+        <div class="w-5 h-5 rounded-full bg-red-500/20 text-red-500 flex items-center justify-center font-bold text-xs shrink-0">!</div>
+        <div class="flex-1">
+          <h4 class="font-mono text-xs font-bold text-red-400 uppercase tracking-widest">System Warning</h4>
+          <p class="text-[11px] text-white/70 mt-1" id="error-text">MICROPHONE / CAMERA PERMISSION IS REQUIRED. PLEASE ALLOW MEDIA ACCESS.</p>
+        </div>
+      </div>
+
+      <!-- Instruction overlay (Active Mode) -->
+      <div id="instructions-container" class="opacity-0 translate-y-2 transition-all duration-500 ease-out font-mono text-[10px] md:text-xs text-center text-cyan-400 tracking-widest uppercase flex flex-col items-center gap-1">
+        <span class="flex items-center gap-1.5 font-bold">
+          <svg class="w-3.5 h-3.5 animate-bounce text-cyan-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M7 11l5-5m0 0l5 5m-5-5v12" />
+          </svg>
+          Drag Up: Reverse Time
+        </span>
+        <span class="text-white/40">Drag Left/Right: Rotate Wave | Release: Freeze</span>
+        <span class="flex items-center gap-1.5 font-bold">
+          Drag Down: Forward Speed
+          <svg class="w-3.5 h-3.5 animate-bounce text-cyan-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M17 13l-5 5m0 0l-5-5m5 5V6" />
+          </svg>
+        </span>
+      </div>
+
+      <!-- Main Glassmorphic Control Deck -->
+      <div class="w-full max-w-sm md:max-w-md rounded-2xl glass-panel p-4 flex flex-col items-center gap-3 select-none pointer-events-auto">
+        
+        <!-- Status Text -->
+        <div class="font-mono text-xs text-white/80 tracking-widest uppercase text-center flex items-center justify-center gap-2 h-4" id="status-text">
+          TAP TO INITIALIZE TEMPORAL CORES
+        </div>
+
+        <!-- Progress bar / scrubbing wave visualizer -->
+        <div class="w-full h-1 bg-white/10 rounded-full overflow-hidden relative">
+          <div id="timeline-scrubber" class="absolute top-0 bottom-0 left-0 w-0 bg-cyan-400 shadow-[0_0_6px_rgba(34,211,238,1)] transition-all duration-100"></div>
+        </div>
+
+        <!-- Buttons Section -->
+        <div class="flex items-center justify-center gap-6 mt-1 w-full">
+          
+          <!-- Secondary Action Reset/Re-record (Only shown in Active state) -->
+          <button id="btn-reset" class="opacity-0 pointer-events-none scale-90 w-10 h-10 rounded-full glass-button flex items-center justify-center text-white/40 hover:text-white" title="Reset and record new">
+            <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 1121.21 8H17" />
+            </svg>
+          </button>
+
+          <!-- Core Interaction Button -->
+          <button id="btn-main" class="w-16 h-16 rounded-full flex items-center justify-center relative cursor-pointer outline-none border-2 border-white/20 hover:border-white/40 transition-all duration-300">
+            <!-- Outermost ring with state-based color and pulse -->
+            <div id="btn-pulse" class="absolute -inset-1 rounded-full pulse-red-glow"></div>
+            <!-- Inner colored core -->
+            <div id="btn-core" class="absolute inset-1.5 rounded-full bg-red-600 flex items-center justify-center transition-all duration-300">
+              <!-- Stop Icon (Square, hidden initially) -->
+              <div id="icon-stop" class="w-4 h-4 bg-white rounded-sm hidden"></div>
+              <!-- Record Icon (Circle, visible initially) -->
+              <div id="icon-record" class="w-5 h-5 bg-white rounded-full"></div>
+              <!-- Play Icon (Double arrow / triangles, hidden initially) -->
+              <div id="icon-active" class="flex gap-0.5 justify-center items-center hidden">
+                <svg class="w-5 h-5 text-black" viewBox="0 0 24 24" fill="currentColor">
+                  <path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/>
+                </svg>
+              </div>
+            </div>
+          </button>
+
+          <!-- Volume monitor/Gain info -->
+          <div class="w-10 h-10 rounded-full glass-button flex items-center justify-center text-white/40 pointer-events-none">
+            <span class="font-mono text-[9px] font-bold" id="telemetry-vol">0%</span>
+          </div>
+
+        </div>
+
+        <div class="font-mono text-[8px] tracking-widest text-white/30 uppercase mt-1">
+          WebGL Holographic Waveform Engine v3.0
+        </div>
+
+      </div>
+
+    </div>
+
+  </div>
+
+  <!-- MAIN SCRIPT (Three.js & Web Audio API Engine) -->
+  <script>
+    // --- Global Application States ---
+    // States: 'idle' (default), 'recording', 'active'
+    let currentState = 'idle'; 
+    let isSimulationMode = false;
+    
+    // Media & Web Audio Nodes
+    let audioContext = null;
+    let micStream = null;
+    let micNode = null;
+    let scriptProcessorNode = null;
+    let recordedBuffersList = [];
+    let audioBufferObject = null;
+    let sourcePlaybackNode = null;
+    let masterGainNode = null;
+    let audioAnalyserNode = null;
+    
+    let isRecording = false;
+    let recordingStartTime = 0;
+    let recordingTimerInterval = null;
+    
+    // Rolling microphone volume history for live 3D waveform undulation
+    const recordingHistory = new Float32Array(160); 
+
+    // Drag Gestures
+    let isTouchDragging = false;
+    let dragStartY = 0;
+    let dragStartX = 0;
+    let baseRotationY = 0;
+    let currentPlaybackRate = 0.0;
+    let targetDragDepth = 0.0;
+    
+    // Three.js instances
+    let scene, renderer, camera, clock;
+    let waveformMesh = null;
+    let originalVertices = [];
+    let cursorDot = null;
+    let cursorRing = null;
+
+    // --- DOM Elements ---
+    const btnMain = document.getElementById('btn-main');
+    const btnPulse = document.getElementById('btn-pulse');
+    const btnCore = document.getElementById('btn-core');
+    const btnReset = document.getElementById('btn-reset');
+    const iconRecord = document.getElementById('icon-record');
+    const iconStop = document.getElementById('icon-stop');
+    const iconActive = document.getElementById('icon-active');
+    
+    const labelStatus = document.getElementById('status-text');
+    const labelTitle = document.getElementById('title-tag');
+    const labelLatency = document.getElementById('telemetry-latency');
+    const labelBuffer = document.getElementById('telemetry-buffer');
+    const labelVolume = document.getElementById('telemetry-vol');
+    const labelCoord = document.getElementById('coord-telemetry');
+    const labelTimeCode = document.getElementById('time-code');
+    const ledState = document.getElementById('state-led');
+    
+    const uiInstructions = document.getElementById('instructions-container');
+    const uiTimelineScrubber = document.getElementById('timeline-scrubber');
+    const uiInteractionZone = document.getElementById('interaction-zone');
+    const uiErrorAlert = document.getElementById('error-alert');
+    const labelErrorText = document.getElementById('error-text');
+    const uiSimWarning = document.getElementById('sim-warning');
+
+    const videoElement = document.getElementById('camera-video');
+
+    // --- Init WebGL Scene ---
+    function initWebGL() {
+      const container = document.getElementById('canvas-container');
+      clock = new THREE.Clock();
+      
+      // Scene
+      scene = new THREE.Scene();
+      
+      // Perspective Camera for beautiful overlapping depth
+      camera = new THREE.PerspectiveCamera(45, container.clientWidth / container.clientHeight, 0.1, 100);
+      camera.position.z = 8;
+      
+      // Renderer (with transparent background)
+      renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: "high-performance" });
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+      renderer.setSize(container.clientWidth, container.clientHeight);
+      renderer.setClearColor(0x000000, 0); // Transparent clear color
+      container.appendChild(renderer.domElement);
+
+      // Create deformable cylinder waveform mesh (160 slices along length, 24 segments per circle)
+      const tubularSegments = 160;
+      const radialSegments = 24;
+      const geometry = new THREE.CylinderGeometry(1, 1, 6.0, radialSegments, tubularSegments, true);
+      
+      // Align cylinder horizontally along X axis
+      geometry.rotateZ(Math.PI / 2);
+
+      // Store initial vertex positions to deform relative to baseline
+      const posAttr = geometry.attributes.position;
+      originalVertices = [];
+      for (let i = 0; i < posAttr.count; i++) {
+        originalVertices.push(new THREE.Vector3(posAttr.getX(i), posAttr.getY(i), posAttr.getZ(i)));
+      }
+
+      // Material for high-tech holographic wireframe look
+      const material = new THREE.MeshBasicMaterial({
+        color: 0xffffff,
+        wireframe: true,
+        transparent: true,
+        opacity: 0.75,
+        blending: THREE.AdditiveBlending
+      });
+
+      waveformMesh = new THREE.Mesh(geometry, material);
+      scene.add(waveformMesh);
+
+      // Timeline Scrubber Indicator Node (Cyan Dot)
+      cursorDot = new THREE.Mesh(
+        new THREE.SphereGeometry(0.12, 16, 16),
+        new THREE.MeshBasicMaterial({ color: 0x22d3ee })
+      );
+      cursorDot.visible = false;
+      scene.add(cursorDot);
+
+      // Timeline Scrubber Indicator Ring (Cyan Circular border wrapping the mesh)
+      const ringPoints = [];
+      for (let a = 0; a <= Math.PI * 2.05; a += Math.PI / 24) {
+        ringPoints.push(new THREE.Vector3(0, Math.cos(a), Math.sin(a)));
+      }
+      const ringGeom = new THREE.BufferGeometry().setFromPoints(ringPoints);
+      const ringMat = new THREE.LineBasicMaterial({ color: 0x22d3ee, transparent: true, opacity: 0.9 });
+      cursorRing = new THREE.Line(ringGeom, ringMat);
+      cursorRing.visible = false;
+      scene.add(cursorRing);
+
+      // Resize Listener
+      window.addEventListener('resize', onWindowResize);
+      
+      // Trigger render loop
+      animate();
+    }
+
+    function onWindowResize() {
+      const container = document.getElementById('canvas-container');
+      const width = container.clientWidth;
+      const height = container.clientHeight;
+      
+      camera.aspect = width / height;
+      camera.updateProjectionMatrix();
+      renderer.setSize(width, height);
+    }
+
+    // --- Spine Bending Path Formulas ---
+    function getSpineY(t, time) {
+      // Curve centerline in Y coordinate
+      return Math.sin(t * Math.PI * 2.0) * 0.55;
+    }
+
+    function getSpineZ(t, time) {
+      // Curve centerline in Z coordinate
+      return Math.cos(t * Math.PI * 2.0) * 0.35;
+    }
+
+    // --- Vertex Deformer Logic ---
+    function deformCylinder() {
+      if (!waveformMesh) return;
+      const posAttr = waveformMesh.geometry.attributes.position;
+      const time = clock.getElapsedTime();
+      
+      // Scaling dynamic amplitude expansion when touch-dragging
+      const dragScaleMultiplier = 1.0 + Math.abs(currentPlaybackRate) * 1.3;
+
+      for (let i = 0; i < posAttr.count; i++) {
+        const orig = originalVertices[i];
+        
+        // Find angle around the cylinder segment
+        const angle = Math.atan2(orig.z, orig.y);
+        
+        // Normalized t coordinate along the cylinder length [0.0, 1.0] (orig.x goes from -3.0 to +3.0)
+        const t = (orig.x + 3.0) / 6.0;
+
+        let r = 0.4; // baseline radius
+
+        if (currentState === 'idle') {
+          // Idle state: Waveform mesh is hidden completely
+          r = 0.0;
+
+        } else if (currentState === 'recording') {
+          // Recording state: grows from left to right as time passes
+          const elapsed = (Date.now() - recordingStartTime) / 1000;
+          const progress = Math.min(1.0, elapsed / 8.0); // complete sweep across screen in 8s
+
+          if (t > progress) {
+            r = 0.0; // collapse non-recorded sections
+          } else {
+            // Taper coordinates around the growth boundary using an envelope
+            const envelope = Math.sin((t / progress) * Math.PI);
+            const historyIdx = Math.floor((t / progress) * (recordingHistory.length - 1));
+            const amp = recordingHistory[historyIdx] || 0.0;
+            
+            // High frequency concentric rings
+            const ripple = Math.sin(t * Math.PI * 100.0) * 0.05 * amp;
+            r = 0.2 + amp * 2.5 + ripple + envelope * 0.35;
+          }
+
+        } else if (currentState === 'active') {
+          // Active playback state: complete static waveform plotted across mesh
+          if (audioBufferObject) {
+            const channelData = audioBufferObject.getChannelData(0);
+            
+            // Downsample full buffer mapping to current t slice
+            const sampleIdx = Math.floor(t * (channelData.length - 1));
+            const rawVal = channelData[sampleIdx] || 0.0;
+            const amp = Math.abs(rawVal) * dragScaleMultiplier;
+            
+            const envelope = Math.sin(t * Math.PI);
+            
+            // Rich concentric coily loops mirroring screenshot density
+            const ripple = Math.sin(t * Math.PI * 160.0) * 0.04 * amp;
+            
+            r = 0.22 + amp * 3.2 + ripple + envelope * 0.45;
+          }
+        }
+
+        // Apply radius scaling around axis
+        const newY = r * Math.cos(angle);
+        const newZ = r * Math.sin(angle);
+
+        // Add low frequency curved spine displacement
+        const spineY = getSpineY(t, time);
+        const spineZ = getSpineZ(t, time);
+
+        posAttr.setXYZ(i, orig.x, newY + spineY, newZ + spineZ);
+      }
+
+      posAttr.needsUpdate = true;
+      waveformMesh.geometry.computeVertexNormals();
+    }
+
+    // --- WebGL Animation & Telemetry Loop ---
+    function animate() {
+      requestAnimationFrame(animate);
+      
+      const time = clock.getElapsedTime();
+      
+      // Update ticks coordinates on HUD
+      if (Math.floor(time * 5) % 2 === 0) {
+        const offsetVal = Math.sin(time) * 5;
+        labelCoord.innerText = `X: ${(12.05 + offsetVal).toFixed(2)} | Y: ${(104.9 + offsetVal * 0.7).toFixed(2)}`;
+      }
+
+      // Generate standard Timecode
+      const milliseconds = Math.floor((clock.getDelta() * 1000) % 99);
+      const date = new Date();
+      const hStr = String(date.getHours()).padStart(2, '0');
+      const mStr = String(date.getMinutes()).padStart(2, '0');
+      const sStr = String(date.getSeconds()).padStart(2, '0');
+      const msStr = String(milliseconds).padStart(2, '0');
+      labelTimeCode.innerText = `${hStr}:${mStr}:${sStr}:${msStr}`;
+
+      let volume = 0.0;
+
+      // Extract Audio amplitude if Analyser Node is active
+      if (audioAnalyserNode && !isSimulationMode) {
+        const bufferLength = audioAnalyserNode.frequencyBinCount;
+        const dataArray = new Uint8Array(bufferLength);
+        audioAnalyserNode.getByteFrequencyData(dataArray);
+
+        // Calculate average amplitude
+        let volSum = 0;
+        for (let i = 0; i < bufferLength; i++) {
+          volSum += dataArray[i];
+        }
+        volume = volSum / bufferLength / 255.0;
+        
+        // Volume telemetry indicator (in percentage)
+        labelVolume.innerText = `${Math.floor(volume * 100)}%`;
+      } else if (isSimulationMode && currentState === 'recording') {
+        // Simulation mode volume generation
+        volume = 0.05 + Math.abs(Math.sin(time * 4.0)) * 0.15 + Math.random() * 0.05;
+        labelVolume.innerText = `${Math.floor(volume * 100)}%`;
+
+        // Shift and insert simulated data into live volume history buffer
+        for (let j = 0; j < recordingHistory.length - 1; j++) {
+          recordingHistory[j] = recordingHistory[j + 1];
+        }
+        recordingHistory[recordingHistory.length - 1] = volume * 3.5;
+      } else if (isSimulationMode && currentState === 'active') {
+        // Active simulation volume mapping
+        if (audioAnalyserNode) {
+          const bufferLength = audioAnalyserNode.frequencyBinCount;
+          const dataArray = new Uint8Array(bufferLength);
+          audioAnalyserNode.getByteFrequencyData(dataArray);
+          let volSum = 0;
+          for (let i = 0; i < bufferLength; i++) volSum += dataArray[i];
+          volume = volSum / bufferLength / 255.0;
+        } else {
+          volume = Math.abs(currentPlaybackRate) * 0.15;
+        }
+        labelVolume.innerText = `${Math.floor(volume * 100)}%`;
+      } else {
+        labelVolume.innerText = '0%';
+      }
+
+      // Run vertex deformation
+      deformCylinder();
+
+      // Mesh rotation rates based on status
+      if (waveformMesh) {
+        // Slow continuous rolling spin
+        waveformMesh.rotation.x += 0.003;
+        
+        if (currentState === 'active') {
+          if (!isTouchDragging) {
+            // Idle spin during playback
+            waveformMesh.rotation.y += 0.003;
+          }
+        } else if (currentState === 'recording') {
+          waveformMesh.rotation.y += 0.015;
+        } else {
+          waveformMesh.rotation.y += 0.005;
+        }
+      }
+
+      // Update timeline cursor indicators in Active mode
+      if (currentState === 'active' && sourcePlaybackNode && audioBufferObject) {
+        // Track local cursor position relative to rate
+        updateLocalPlaybackCursor();
+        
+        const duration = audioBufferObject.duration;
+        const progressT = localPlaybackPosition / duration; // [0, 1]
+
+        // Position coordinates along path
+        const xPos = (progressT - 0.5) * 6.0;
+        const yPos = getSpineY(progressT, time);
+        const zPos = getSpineZ(progressT, time);
+
+        // Update cyan dot
+        cursorDot.position.set(xPos, yPos, zPos);
+        cursorDot.visible = true;
+
+        // Update cyan ring
+        cursorRing.position.set(xPos, yPos, zPos);
+        cursorRing.visible = true;
+
+        // Read amplitude at cursor intersection to scale ring boundary
+        const channelData = audioBufferObject.getChannelData(0);
+        const sampleIdx = Math.floor(progressT * (channelData.length - 1));
+        const rawVal = channelData[sampleIdx] || 0.0;
+        const dragScaleMultiplier = 1.0 + Math.abs(currentPlaybackRate) * 1.3;
+        const amp = Math.abs(rawVal) * dragScaleMultiplier;
+        const env = Math.sin(progressT * Math.PI);
+        const ripple = Math.sin(progressT * Math.PI * 160.0) * 0.04 * amp;
+        const currentR = 0.22 + amp * 3.2 + ripple + env * 0.45;
+
+        cursorRing.scale.set(currentR, currentR, 1.0);
+      } else {
+        cursorDot.visible = false;
+        cursorRing.visible = false;
+      }
+
+      // --- Dynamic Canvas CSS Glow Filter Updates ---
+      let glowVal = 4;
+      let glowCol = 'rgba(34, 211, 238, 0.4)'; // cyan standby
+
+      if (currentState === 'recording') {
+        // Pulse red heavily with voice input volume
+        glowVal = 5 + volume * 22;
+        glowCol = 'rgba(239, 68, 68, 0.85)';
+      } else if (currentState === 'active') {
+        // Brighten glow intensely as user drags
+        glowVal = 5 + Math.abs(currentPlaybackRate) * 20;
+        glowCol = 'rgba(34, 211, 238, 0.9)';
+      }
+
+      renderer.domElement.style.filter = `drop-shadow(0 0 ${glowVal}px ${glowCol})`;
+
+      // Update procedurally drifting telemetry particles
+      updateTelemetryPositions();
+
+      renderer.render(scene, camera);
+    }
+
+    // --- Dynamic timeline position tracker ---
+    let localPlaybackPosition = 0;
+    let lastTimeSample = 0;
+    function updateLocalPlaybackCursor() {
+      const now = clock.getElapsedTime();
+      const elapsedSec = now - lastTimeSample;
+      lastTimeSample = now;
+      
+      if (audioBufferObject) {
+        const duration = audioBufferObject.duration;
+        // Move local cursor based on current playback speed rate
+        localPlaybackPosition += elapsedSec * currentPlaybackRate;
+        
+        // Looping wrap-around logic
+        if (localPlaybackPosition < 0) {
+          localPlaybackPosition = duration + (localPlaybackPosition % duration);
+        } else if (localPlaybackPosition > duration) {
+          localPlaybackPosition = localPlaybackPosition % duration;
+        }
+        
+        const progressPercentage = (localPlaybackPosition / duration) * 100;
+        uiTimelineScrubber.style.width = `${progressPercentage}%`;
+        labelBuffer.innerText = `${localPlaybackPosition.toFixed(2)}s`;
+      }
+    }
+
+    // --- State Machine UI Transitions ---
+    function updateUIState(state) {
+      currentState = state;
+
+      // Reset button classes
+      btnPulse.className = 'absolute -inset-1 rounded-full';
+      btnCore.className = 'absolute inset-1.5 rounded-full flex items-center justify-center transition-all duration-300';
+      
+      iconRecord.classList.add('hidden');
+      iconStop.classList.add('hidden');
+      iconActive.classList.add('hidden');
+      
+      btnReset.classList.add('opacity-0', 'pointer-events-none', 'scale-90');
+      uiInstructions.classList.add('opacity-0', 'translate-y-2');
+
+      if (state === 'idle') {
+        ledState.className = 'inline-block w-2 h-2 rounded-full bg-cyan-500 shadow-[0_0_8px_rgba(6,182,212,1)]';
+        labelTitle.innerText = 'SYS.STDBY // CHRONOS V1.0';
+        labelStatus.innerText = 'TAP BUTTON TO INITIALIZE';
+        labelStatus.classList.remove('text-red-500', 'text-cyan-400');
+        labelStatus.classList.add('text-white/80');
+
+        btnPulse.classList.add('pulse-red-glow');
+        btnCore.classList.add('bg-slate-900');
+        iconRecord.classList.remove('hidden');
+        
+        uiTimelineScrubber.style.width = '0%';
+        labelBuffer.innerText = '0.00s';
+
+        // Hide mesh completely in idle state
+        if (waveformMesh) {
+          waveformMesh.visible = false;
+        }
+
+      } else if (state === 'recording') {
+        ledState.className = 'inline-block w-2 h-2 rounded-full bg-red-500 shadow-[0_0_8px_rgba(239,68,68,1)]';
+        labelTitle.innerText = 'SYS.RECORDING // CACHING SPATIAL CORE';
+        labelStatus.innerText = 'RECORDING LIVE AUDIO...';
+        labelStatus.classList.remove('text-white/80', 'text-cyan-400');
+        labelStatus.classList.add('text-red-500');
+
+        btnPulse.classList.add('bg-red-500/20');
+        btnCore.classList.add('bg-red-600');
+        iconStop.classList.remove('hidden');
+
+        // Reveal and tint wireframe red during record
+        if (waveformMesh) {
+          waveformMesh.visible = true;
+          waveformMesh.material.color.setHex(0xef4444);
+          waveformMesh.material.opacity = 0.85;
+          waveformMesh.rotation.set(0, 0, 0); // reset rotation
+        }
+
+      } else if (state === 'active') {
+        ledState.className = 'inline-block w-2 h-2 rounded-full bg-cyan-400 shadow-[0_0_8px_rgba(34,211,238,1)] animate-ping';
+        labelTitle.innerText = 'SYS.ACTIVE // TEMPORAL INTERCEPT';
+        labelStatus.innerText = 'TIMELINE: FROZEN (0.00x)';
+        labelStatus.classList.remove('text-white/80', 'text-red-500');
+        labelStatus.classList.add('text-cyan-400');
+
+        btnPulse.classList.add('pulse-cyan-glow');
+        btnCore.classList.add('bg-cyan-500');
+        iconActive.classList.remove('hidden');
+
+        // Reveal auxiliary reset button and swipe instructions
+        btnReset.classList.remove('opacity-0', 'pointer-events-none', 'scale-90');
+        uiInstructions.classList.remove('opacity-0', 'translate-y-2');
+        
+        // Reveal and reset wireframe mesh to bright neon white/cyan
+        if (waveformMesh) {
+          waveformMesh.visible = true;
+          waveformMesh.material.color.setHex(0xffffff);
+          waveformMesh.material.opacity = 0.8;
+          waveformMesh.rotation.set(0, 0, 0); // reset rotation
+        }
+
+        // Reset playback tracker position
+        localPlaybackPosition = 0;
+        lastTimeSample = clock.getElapsedTime();
+      }
+    }
+
+    // --- Audio Permissions and Engine Functions ---
+
+    // Requests Media Stream & Decoupled AudioContext creation immediately on page load
+    async function autoInitCamera() {
+      try {
+        isSimulationMode = false;
+        uiSimWarning.classList.add('hidden');
+        uiErrorAlert.classList.add('hidden');
+
+        // Create Web Audio Context if not already done
+        if (!audioContext) {
+          audioContext = new (window.AudioContext || window.webkitAudioContext)();
+          
+          // Setup master gain & analyser
+          masterGainNode = audioContext.createGain();
+          audioAnalyserNode = audioContext.createAnalyser();
+          audioAnalyserNode.fftSize = 256;
+        }
+
+        // Single prompt to request camera (front) and microphone simultaneously
+        // Custom constraint fallback chain to support all kinds of mobile devices
+        let stream;
+        try {
+          stream = await navigator.mediaDevices.getUserMedia({
+            audio: true,
+            video: {
+              facingMode: 'user',
+              width: { ideal: 640 },
+              height: { ideal: 480 }
+            }
+          });
+        } catch (e1) {
+          console.warn("Front camera failed, trying general video constraints:", e1);
+          try {
+            stream = await navigator.mediaDevices.getUserMedia({
+              audio: true,
+              video: true
+            });
+          } catch (e2) {
+            console.warn("Insecure origin or camera blocked, trying audio only:", e2);
+            stream = await navigator.mediaDevices.getUserMedia({
+              audio: true
+            });
+          }
+        }
+
+        micStream = stream;
+
+        // Feed webcam into video element backplate
+        const videoTracks = stream.getVideoTracks();
+        if (videoTracks.length > 0) {
+          videoElement.srcObject = stream;
+          videoElement.onloadedmetadata = () => {
+            videoElement.play().catch(e => console.error("Camera playback failed:", e));
+          };
+        }
+
+        labelLatency.innerText = "0";
+
+      } catch (err) {
+        console.warn("Media capture denied or unavailable on page load. Entering Simulator Mode:", err);
+        isSimulationMode = true;
+        
+        // Display toast warnings
+        uiSimWarning.classList.remove('hidden');
+      }
+    }
+
+    // Starts recording microphone stream directly into memory (Float32Array list)
+    async function startRecording() {
+      // If we are in simulator mode, jump straight to mock recording
+      if (isSimulationMode || !micStream) {
+        startSimulationRecording();
+        return;
+      }
+
+      try {
+        uiErrorAlert.classList.add('hidden');
+        
+        // Resume context if suspended
+        if (audioContext && audioContext.state === 'suspended') {
+          audioContext.resume();
+        }
+
+        // Route mic input source
+        micNode = audioContext.createMediaStreamSource(micStream);
+        
+        // Connect mic directly to analyser during recording to see volume waves
+        micNode.connect(audioAnalyserNode);
+        
+        // Capture PCM float data using ScriptProcessorNode
+        // 2048 buffer size for balanced performance / latency
+        const bufferSize = 2048;
+        scriptProcessorNode = audioContext.createScriptProcessor(bufferSize, 1, 1);
+        recordedBuffersList = [];
+
+        scriptProcessorNode.onaudioprocess = function(event) {
+          if (!isRecording) return;
+          const inputSamples = event.inputBuffer.getChannelData(0);
+          
+          // Copy input chunk directly
+          recordedBuffersList.push(new Float32Array(inputSamples));
+
+          // Calculate RMS volume of this block to push to real-time waveform history
+          let sum = 0;
+          for (let j = 0; j < inputSamples.length; j++) {
+            sum += inputSamples[j] * inputSamples[j];
+          }
+          const rms = Math.sqrt(sum / inputSamples.length);
+          
+          // Boost and clamp representation
+          const scaledRms = Math.min(1.0, rms * 4.5);
+
+          // Shift rolling history left
+          for (let j = 0; j < recordingHistory.length - 1; j++) {
+            recordingHistory[j] = recordingHistory[j + 1];
+          }
+          // Insert at end
+          recordingHistory[recordingHistory.length - 1] = scaledRms;
+        };
+
+        // Connect mic stream to processor and processor to destination
+        // (Must connect to destination for processor process callbacks to pump)
+        micNode.connect(scriptProcessorNode);
+        scriptProcessorNode.connect(audioContext.destination);
+
+        isRecording = true;
+        recordingStartTime = Date.now();
+        updateUIState('recording');
+
+        // Recording timer refresh
+        recordingTimerInterval = setInterval(() => {
+          const elapsed = (Date.now() - recordingStartTime) / 1000;
+          labelStatus.innerText = `RECORDING: ${elapsed.toFixed(1)}s`;
+          
+          // Telemetry details
+          labelBuffer.innerText = `${elapsed.toFixed(1)}s`;
+        }, 100);
+
+      } catch (err) {
+        console.warn("Recording start error, falling back to simulator:", err);
+        isSimulationMode = true;
+        uiSimWarning.classList.remove('hidden');
+        startSimulationRecording();
+      }
+    }
+
+    // Handles simulated recording lifecycle if media capture fails
+    function startSimulationRecording() {
+      // AudioContext fallback initialization for simulator sound syntheses
+      if (!audioContext) {
+        audioContext = new (window.AudioContext || window.webkitAudioContext)();
+        masterGainNode = audioContext.createGain();
+      }
+
+      recordingHistory.fill(0);
+      isRecording = true;
+      recordingStartTime = Date.now();
+      updateUIState('recording');
+      
+      labelLatency.innerText = "0";
+
+      // Recording timer refresh
+      recordingTimerInterval = setInterval(() => {
+        const elapsed = (Date.now() - recordingStartTime) / 1000;
+        labelStatus.innerText = `REC (SIMULATOR): ${elapsed.toFixed(1)}s`;
+        labelBuffer.innerText = `${elapsed.toFixed(1)}s`;
+      }, 100);
+    }
+
+    // Stops recording process and compiles PCM float buffers into looping AudioBuffer
+    function stopRecording() {
+      if (!isRecording) return;
+      isRecording = false;
+      clearInterval(recordingTimerInterval);
+
+      // Handle simulation stopping
+      if (isSimulationMode) {
+        const sampleRate = audioContext.sampleRate;
+        const duration = 2.4; // 2.4 seconds loop
+        const totalSamples = sampleRate * duration;
+        
+        audioBufferObject = audioContext.createBuffer(1, totalSamples, sampleRate);
+        const channelData = audioBufferObject.getChannelData(0);
+        
+        // Generate a cool modular sci-fi laser space sweep sound!
+        for (let i = 0; i < totalSamples; i++) {
+          const t = i / sampleRate;
+          const normT = i / totalSamples;
+          
+          // Frequency sweeps upward and vibrates
+          const frequency = 120 + Math.sin(t * Math.PI * 10) * 60 + normT * 260;
+          
+          // Envelope prevents pops and tapers loop boundary
+          const env = Math.sin(normT * Math.PI);
+          
+          channelData[i] = Math.sin(2 * Math.PI * frequency * t) * env * 0.45;
+        }
+
+        initLoopingAudio();
+        updateUIState('active');
+        return;
+      }
+
+      // Disconnect normal recording nodes
+      if (scriptProcessorNode) {
+        scriptProcessorNode.disconnect();
+      }
+      if (micNode) {
+        micNode.disconnect();
+      }
+
+      // Flatten nested Float32 arrays into a single audio buffer
+      const totalSamples = recordedBuffersList.reduce((acc, currentArray) => acc + currentArray.length, 0);
+      
+      if (totalSamples === 0) {
+        showSystemError("NO AUDIO DETECTED. RETRYING...");
+        updateUIState('idle');
+        return;
+      }
+
+      // Create an Audio Buffer using captured samples
+      audioBufferObject = audioContext.createBuffer(1, totalSamples, audioContext.sampleRate);
+      const channelData = audioBufferObject.getChannelData(0);
+      
+      let sampleOffset = 0;
+      for (let i = 0; i < recordedBuffersList.length; i++) {
+        channelData.set(recordedBuffersList[i], sampleOffset);
+        sampleOffset += recordedBuffersList[i].length;
+      }
+
+      // Initialize Playback Loop node
+      initLoopingAudio();
+      
+      updateUIState('active');
+    }
+
+    // Instantiates looping audio buffer source
+    function initLoopingAudio() {
+      if (!audioBufferObject) return;
+
+      // Close previous playback nodes if active
+      if (sourcePlaybackNode) {
+        try { sourcePlaybackNode.stop(); } catch(e){}
+        sourcePlaybackNode.disconnect();
+      }
+
+      // Create AudioBufferSourceNode
+      sourcePlaybackNode = audioContext.createBufferSource();
+      sourcePlaybackNode.buffer = audioBufferObject;
+      sourcePlaybackNode.loop = true;
+
+      // Set initial rate = 0 (Frozen in timeline)
+      currentPlaybackRate = 0.0;
+      sourcePlaybackNode.playbackRate.setValueAtTime(0, audioContext.currentTime);
+
+      // Connect: source -> masterGain -> analyser -> destination
+      sourcePlaybackNode.connect(masterGainNode);
+      
+      if (!isSimulationMode) {
+        masterGainNode.connect(audioAnalyserNode);
+      }
+      
+      masterGainNode.connect(audioContext.destination);
+      sourcePlaybackNode.start(0);
+    }
+
+    // Resets temporal audio data to record anew
+    function resetTimeline() {
+      if (sourcePlaybackNode) {
+        try { sourcePlaybackNode.stop(); } catch(e){}
+        sourcePlaybackNode.disconnect();
+        sourcePlaybackNode = null;
+      }
+      
+      audioBufferObject = null;
+      recordedBuffersList = [];
+      currentPlaybackRate = 0.0;
+      isSimulationMode = false;
+      
+      uiSimWarning.classList.add('hidden');
+      uiErrorAlert.classList.add('hidden');
+      
+      updateUIState('idle');
+
+      // Attempt to restore camera immediately
+      autoInitCamera();
+    }
+
+    // --- Interaction / Touch Drag Handling ---
+
+    function handlePointerStart(y, x) {
+      if (currentState !== 'active') return;
+      
+      // Safety context activation for iOS browsers
+      if (audioContext && audioContext.state === 'suspended') {
+        audioContext.resume();
+      }
+
+      isTouchDragging = true;
+      dragStartY = y;
+      dragStartX = x;
+      baseRotationY = waveformMesh.rotation.y;
+    }
+
+    function handlePointerMove(y, x) {
+      // Update screen coordinates telemetry on HUD
+      const coordX = (x / window.innerWidth).toFixed(2);
+      const coordY = (1.0 - y / window.innerHeight).toFixed(2);
+      labelCoord.innerText = `X: ${coordX} | Y: ${coordY}`;
+
+      if (!isTouchDragging || currentState !== 'active') return;
+
+      // 1. Horizontal Drag -> Rotate Waveform Mesh
+      const dx = x - dragStartX;
+      const targetRotY = baseRotationY + (dx / window.innerWidth) * Math.PI * 2.0;
+      waveformMesh.rotation.y = targetRotY;
+
+      // 2. Vertical Drag -> Timeline Speed Scrubbing
+      const dy = y - dragStartY; // positive when dragging DOWN, negative when dragging UP
+
+      // Scrub limit mapping: 25% of viewport height = max rate limit
+      const limitHeight = window.innerHeight * 0.25;
+      
+      // Dragging UP (dy < 0) -> Negative playback rate (-1.5)
+      // Dragging DOWN (dy > 0) -> Positive playback rate (+1.5)
+      let rate = (dy / limitHeight) * 1.5;
+      
+      // Clamp rate boundary [-1.5, 1.5]
+      rate = Math.max(-1.5, Math.min(1.5, rate));
+      currentPlaybackRate = rate;
+
+      // Apply linear ramp interpolation to playback rate parameter to remove audio pops/clicks
+      if (sourcePlaybackNode) {
+        sourcePlaybackNode.playbackRate.setTargetAtTime(rate, audioContext.currentTime, 0.03);
+      }
+
+      // Visual refraction updates: distortion scales with scrub speed intensity
+      targetDragDepth = Math.abs(rate);
+
+      // HUD Scrubbing labels
+      const timecodeLabel = rate < 0 ? "◀◀ REVERSING" : rate > 0 ? "FORWARD ▶▶" : "■ FROZEN";
+      const speedSign = rate > 0 ? '+' : '';
+      labelStatus.innerText = `TIMELINE: ${timecodeLabel} (${speedSign}${rate.toFixed(2)}x)`;
+    }
+
+    function handlePointerEnd() {
+      if (!isTouchDragging || currentState !== 'active') return;
+      isTouchDragging = false;
+
+      currentPlaybackRate = 0.0;
+
+      // Return playbackRate parameter back to 0 (Freeze audio position)
+      if (sourcePlaybackNode) {
+        sourcePlaybackNode.playbackRate.setTargetAtTime(0, audioContext.currentTime, 0.04);
+      }
+
+      targetDragDepth = 0.0;
+      labelStatus.innerText = 'TIMELINE: FROZEN (0.00x)';
+    }
+
+    // --- Action Bindings ---
+    btnMain.addEventListener('click', () => {
+      // State transition on click
+      if (currentState === 'idle') {
+        startRecording();
+      } else if (currentState === 'recording') {
+        stopRecording();
+      } else if (currentState === 'active') {
+        // Core click in active mode resets the system
+        resetTimeline();
+      }
+    });
+
+    btnReset.addEventListener('click', (e) => {
+      e.stopPropagation(); // Avoid triggering main click deck
+      resetTimeline();
+    });
+
+    // Interaction Zone events (capture both mouse and mobile touches)
+    uiInteractionZone.addEventListener('mousedown', (e) => {
+      handlePointerStart(e.clientY, e.clientX);
+    });
+    
+    window.addEventListener('mousemove', (e) => {
+      handlePointerMove(e.clientY, e.clientX);
+    });
+
+    window.addEventListener('mouseup', () => {
+      handlePointerEnd();
+    });
+
+    // Touch events for mobile screens
+    uiInteractionZone.addEventListener('touchstart', (e) => {
+      if (e.touches.length > 0) {
+        handlePointerStart(e.touches[0].clientY, e.touches[0].clientX);
+      }
+    });
+
+    window.addEventListener('touchmove', (e) => {
+      if (e.touches.length > 0) {
+        handlePointerMove(e.touches[0].clientY, e.touches[0].clientX);
+      }
+    });
+
+    window.addEventListener('touchend', () => {
+      handlePointerEnd();
+    });
+
+    // Error rendering on HUD Alert Panel
+    function showSystemError(message) {
+      labelErrorText.innerText = message;
+      uiErrorAlert.classList.remove('hidden');
+    }
+
+    // --- Procedural Telemetry Particles Overlay ---
+    const telemetryOverlay = document.getElementById('telemetry-overlay');
+    const telemetryItems = [];
+    const sciFiGlyphs = ['⌖', '⛶', '✦', '▲', '::', '⌗', '[0x9A]', '[CORE_OK]', '•', '+', 'x', '[SYS_SYS]', '▲', '▼', '►', '◄'];
+
+    function initTelemetryOverlay() {
+      const itemsCount = 15;
+      for (let i = 0; i < itemsCount; i++) {
+        const span = document.createElement('span');
+        span.className = 'absolute text-[8px] md:text-[9px] font-mono text-white/20 pointer-events-none select-none tracking-widest';
+        span.innerText = sciFiGlyphs[Math.floor(Math.random() * sciFiGlyphs.length)];
+        
+        const x = Math.random() * 100;
+        const y = Math.random() * 100;
+        
+        span.style.left = `${x}%`;
+        span.style.top = `${y}%`;
+        telemetryOverlay.appendChild(span);
+
+        telemetryItems.push({
+          el: span,
+          x: x,
+          y: y,
+          speedX: (Math.random() - 0.5) * 1.5, // subtle drifting speeds
+          speedY: (Math.random() - 0.5) * 1.5
+        });
+      }
+    }
+
+    function updateTelemetryPositions() {
+      const delta = 0.05; // fixed time increment
+      telemetryItems.forEach(item => {
+        item.x += item.speedX * delta;
+        item.y += item.speedY * delta;
+
+        // Wrap-around borders
+        if (item.x < -5) item.x = 105;
+        if (item.x > 105) item.x = -5;
+        if (item.y < -5) item.y = 105;
+        if (item.y > 105) item.y = -5;
+
+        item.el.style.left = `${item.x}%`;
+        item.el.style.top = `${item.y}%`;
+      });
+    }
+
+    // --- Start App ---
+    window.addEventListener('DOMContentLoaded', () => {
+      initWebGL();
+      initTelemetryOverlay();
+      updateUIState('idle');
+      
+      // Request camera stream and microphone on load
+      autoInitCamera();
+    });
+
+  </script>
+</body>
+</html>
